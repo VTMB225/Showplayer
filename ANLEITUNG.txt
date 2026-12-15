@@ -141,3 +141,9 @@ GUT ZU WISSEN
   sofort zurückkommt, oder oben "bitte erneut anmelden" zeigt. Einmal
   antippen genügt.
 - Updates der App: neue index.html einfach über die alte hochladen.
+- MIDI-Pad Akai APC mini mk2 (auch erstes APC mini): Die Pads leuchten
+  automatisch, sobald MIDI eingeschaltet ist (Edge/Chrome am PC).
+  Einwürfe = orange gedimmt, laufender Einwurf = grün pulsierend,
+  Aktionen = weiß, Play = grün beim Abspielen, Stopp = rot,
+  Auto weiter = gelb (nur wenn an). Andere Programme, die das Pad
+  benutzen (z. B. Ableton), vorher schließen.

@@ -509,7 +509,7 @@ body.remote .deck{box-shadow:inset 0 3px 0 var(--cyan)}
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = s => { if (!isFinite(s) || s < 0) s = 0; s = Math.round(s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60; return (h ? h+":"+String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0"); };
-const APP_VERSION = "2026-11-10a";
+const APP_VERSION = "2026-12-15a";
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 const MAX_SYNC = 14.5 * 1024 * 1024; // größer passt nicht in den Online-Speicher
 const SETTING_KEYS = ["keys","fade","xfade","xend","auto"];
@@ -3638,12 +3638,79 @@ async function midiStart(ask){
   try {
     midiAcc = await navigator.requestMIDIAccess({sysex: false});
     midiErr = "";
-    const hook = () => { for (const i of midiAcc.inputs.values()) i.onmidimessage = midiMsg; renderLevels(); const ms = document.querySelector("#midiStat"); if (ms) ms.innerHTML = midiStatHtml(); };
+    const hook = () => { for (const i of midiAcc.inputs.values()) i.onmidimessage = midiMsg; ledReset(); renderLevels(); const ms = document.querySelector("#midiStat"); if (ms) ms.innerHTML = midiStatHtml(); };
     midiAcc.onstatechange = ev2 => { hook(); if (ev2.port && ev2.port.type === "input" && midiOn) toast(ev2.port.state === "connected" ? "MIDI-Gerät verbunden: " + ev2.port.name : "MIDI-Gerät getrennt: " + ev2.port.name); };
     hook(); return true;
   } catch (er) { midiAcc = null; midiErr = "Zugriff auf MIDI wurde nicht erlaubt."; if (ask) toast(midiErr + " In der Adresszeile auf das Schloss-Symbol → MIDI erlauben.", 6000); renderLevels(); return false; }
 }
-function midiStop(){ if (midiAcc) for (const i of midiAcc.inputs.values()) i.onmidimessage = null; midiAcc = null; renderLevels(); }
+function midiStop(){ ledAllOff(); if (midiAcc) for (const i of midiAcc.inputs.values()) i.onmidimessage = null; midiAcc = null; renderLevels(); }
+
+/* ---------- Pad-Farben (LED-Rückmeldung an Akai APC mini mk2 / APC mini) ---------- */
+// mk2: Note On an den Control-Port. Note = Pad (0–63), Velocity = Farbe aus der Palette, Kanal = Helligkeit/Blinken.
+//   Kanal 1–7 (0x90–0x96): 10/25/50/65/75/90/100 %, Kanal 8–11 (0x97–0x9A): pulsieren, Kanal 12–16 (0x9B–0x9F): blinken.
+//   Runde Tasten (100–107 rot, 112–119 grün) kennen nur 0 = aus, 1 = an, 2 = blinken.
+// Erstes APC mini: Velocity 0 aus, 1 grün, 2 grün blinkt, 3 rot, 4 rot blinkt, 5 gelb, 6 gelb blinkt.
+const LED = {white: 3, red: 5, orange: 9, yellow: 13, green: 21};
+const LED_LV = {dim: 0x92, full: 0x96, pulse: 0x99, blink: 0x9D};
+const LED_OLD = {white: 5, red: 3, orange: 5, yellow: 5, green: 1};
+const ledCache = new Map();          // Port-ID -> Map(Note -> "Status:Velocity")
+function ledPorts(any){
+  if (!midiAcc || (!midiOn && !any)) return [];
+  return [...midiAcc.outputs.values()].filter(o => o.state !== "disconnected" && /apc\s*mini/i.test(o.name || "") && !/midiout\s*[2-9]|notes/i.test(o.name || ""))
+    .map(o => ({o, mk2: /mk\s*2/i.test(o.name || "")}));
+}
+const isRoundBtn = n => (n >= 100 && n <= 107) || (n >= 112 && n <= 119);
+// Gewünschter Zustand: Note -> {c: Farbe, lv: Helligkeit} oder nichts (= aus)
+function ledWanted(){
+  const want = new Map(), set = (code, c, lv) => { if (!code || !code.startsWith("n:")) return; const n = +code.split(":")[2]; if (n >= 0 && n < 128) want.set(n, {c, lv}); };
+  const playing = !!player.sid && !au.paused;
+  // Einwürfe der aktuellen Veranstaltung
+  const e = ev();
+  if (e) for (const [code, k] of midiPoolMap(e)) {
+    const it = e.pool.find(x => x.k === k); if (!it || !playable(it.sid)) continue;
+    const mine = player.src === "pool" && player.k === k && player.evId === e.id && !!player.sid;
+    set(code, mine ? "green" : "orange", mine ? (playing ? "pulse" : "full") : "dim");
+  }
+  // Zugewiesene Aktionen
+  for (const [id] of MIDI_BTNS) {
+    const code = midimap[id]; if (!code) continue;
+    if (id === "play") set(code, playing ? "green" : "white", playing ? "full" : "dim");
+    else if (id === "stop") set(code, "red", "full");
+    else if (id === "auto") { if (auto) set(code, "yellow", "full"); }
+    else set(code, "white", "dim");
+  }
+  return want;
+}
+function ledMsg(n, w, mk2){
+  if (isRoundBtn(n)) return [0x90, n, !w ? 0 : (w.lv === "pulse" || w.lv === "blink") ? 2 : 1];
+  if (!w) return [0x90, n, 0];
+  if (!mk2) { const v = LED_OLD[w.c] || 1; return [0x90, n, (w.lv === "pulse" || w.lv === "blink") ? v + 1 : v]; }
+  return [LED_LV[w.lv] || 0x96, n, LED[w.c] ?? 3];
+}
+function ledTick(){
+  const ports = ledPorts(); if (!ports.length) return;
+  let want; try { want = ledWanted(); } catch { return; }
+  for (const {o, mk2} of ports) {
+    let cache = ledCache.get(o.id); if (!cache) { cache = new Map(); ledCache.set(o.id, cache); }
+    const notes = new Set([...cache.keys(), ...want.keys()]);
+    for (const n of notes) {
+      const msg = ledMsg(n, want.get(n), mk2), key = msg.join(":");
+      if (cache.get(n) === key) continue;
+      try { o.send(msg); } catch { continue; }
+      if (msg[2] === 0) cache.delete(n); else cache.set(n, key);
+    }
+  }
+}
+function ledAllOff(){
+  for (const {o} of ledPorts(true)) {
+    try { for (let n = 0; n < 64; n++) o.send([0x90, n, 0]); for (let n = 100; n <= 107; n++) o.send([0x90, n, 0]); for (let n = 112; n <= 119; n++) o.send([0x90, n, 0]); } catch {}
+    ledCache.delete(o.id);
+  }
+}
+// Alle Pads einmal löschen, damit keine alten Farben (z. B. von Ableton) stehen bleiben
+function ledReset(){ ledAllOff(); ledCache.clear(); ledTick(); }
+setInterval(ledTick, 150);
+window.addEventListener("pagehide", () => { if (midiOn) ledAllOff(); });
 function midiFlash(){ const d = document.querySelector("#midiDot"); if (!d) return; d.classList.add("hit"); clearTimeout(midiFlash.t); midiFlash.t = setTimeout(() => d.classList.remove("hit"), 120); }
 // Eine MIDI-Nachricht in {code, kind, val} übersetzen. kind: "press" (Taste gedrückt) oder "value" (Fader/Regler 0…1)
 function midiParse(data){
