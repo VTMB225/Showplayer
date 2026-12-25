@@ -509,7 +509,7 @@ body.remote .deck{box-shadow:inset 0 3px 0 var(--cyan)}
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = s => { if (!isFinite(s) || s < 0) s = 0; s = Math.round(s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60; return (h ? h+":"+String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0"); };
-const APP_VERSION = "2026-12-25c";
+const APP_VERSION = "2026-12-25d";
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 const MAX_SYNC = 14.5 * 1024 * 1024; // größer passt nicht in den Online-Speicher
 const SETTING_KEYS = ["keys","fade","xfade","xend","auto", "midi"];
@@ -923,7 +923,7 @@ function itemMenu(k){
       <button data-a="ren">Titel speichern</button>
       ${inProg ? `<button data-a="stop">${it.stop ? "Nach diesem Lied nicht mehr anhalten" : "Nach diesem Lied anhalten (z. B. vor einer Rede)"}</button>` : ""}
       ${inPool ? `<button data-a="key">Taste ändern (jetzt: ${esc(keyName(poolKeys(e).get(k)) || "keine")}${it.key ? "" : ", automatisch"})</button>` : ""}
-      ${inPool && midiSupported() ? `<button data-a="midi">MIDI-Pad ändern (jetzt: ${esc(midiPoolLabel(e, it))})</button>` : ""}
+      ${inPool && midiSupported() ? `<button data-a="midi">MIDI: Einwurf-Platz ${midiSlotOf(e, it) || "–"} · ${esc(midiPoolLabel(e, it))} (in den Einstellungen festlegen)</button>` : ""}
       ${inPool ? `<button data-a="q">${stOf(e.id).queue.includes(k) ? "Aus „als Nächstes“ nehmen" : "Als Nächstes spielen"}</button>` : ""}
       <button data-a="move">${inProg ? "Zu den Einwürfen verschieben" : "Ans Ende des Programms verschieben"}</button>
       <button data-a="rm" class="danger">${inProg ? "Aus dem Programm entfernen" : "Aus den Einwürfen entfernen"}</button>
@@ -932,7 +932,7 @@ function itemMenu(k){
       if (a==="stop") { it.stop = !it.stop; save(e); render(); return true; }
       if (a==="q") { toggleQueue(k); return true; }
       if (a==="key") { poolKeySheet(e, it, s); return; }
-      if (a==="midi") { midiPoolSheet(e, it, s); return; }
+      if (a==="midi") { settingsSheet(); return; }
       if (a==="move") { if (inProg) { e.program = e.program.filter(i=>i.k!==k); e.pool.push({k, sid:it.sid}); } else { e.pool = e.pool.filter(i=>i.k!==k); e.program.push({k, sid:it.sid, stop:false}); const st = stOf(e.id); st.queue = st.queue.filter(x=>x!==k); } save(e); render(); return true; }
       if (a==="rm") { e.program = e.program.filter(i=>i.k!==k); e.pool = e.pool.filter(i=>i.k!==k); const st = stOf(e.id); st.queue = st.queue.filter(x=>x!==k); save(e); render(); return true; }
   });
@@ -3761,10 +3761,19 @@ function midiRun(id){
 // Einwürfe: eigenes Pad am Einwurf, sonst Pad-Reihe ab „erstem Einwurf-Pad“ in Reihenfolge der Einwürfe
 function midiPoolMap(e){
   const res = new Map(), used = new Set([...MIDI_BTNS, ...MIDI_FADERS].map(x => midimap[x[0]]).filter(Boolean));
-  e.pool.forEach(it => { if (it.midi && it.midi !== "none" && !used.has(it.midi)) { res.set(it.midi, it.k); used.add(it.midi); } });
+  // Feste Einwurf-Plätze: Platz 1, 2, 3 … hat jeweils ein festes Pad, gespielt wird das Lied, das in der Liste an dieser Stelle steht
+  midiSlotItems(e).forEach((it, i) => { const c = midimap["slot:" + (i + 1)]; if (c && !used.has(c)) { res.set(c, it.k); used.add(c); } });
 
   return res;
 }
+function midiSlotItems(e){ return e.pool.filter(it => { const s = song(it.sid); return s && !s.deleted; }); }
+function midiSlotOf(e, it){ const i = midiSlotItems(e).indexOf(it); return i >= 0 ? i + 1 : 0; }
+function midiSlotCount(){
+  const e = ev(), n = e ? midiSlotItems(e).length : 0;
+  const hi = Math.max(0, ...Object.keys(midimap).filter(k => k.startsWith("slot:") && midimap[k]).map(k => +k.slice(5)));
+  return Math.max(8, n, hi);
+}
+const slotLabel = n => { const e = ev(), it = e && midiSlotItems(e)[n - 1], s = it && song(it.sid); return "Einwurf " + n + (s ? " – jetzt: " + s.title : ""); };
 function midiPoolLabel(e, it){ for (const [c, k] of midiPoolMap(e)) if (k === it.k) return midiName(c); return "keins"; }
 function midiPool(code){
   const e = ev(); if (!e) return;
@@ -3799,7 +3808,10 @@ function midiStatHtml(){
 }
 function midiList(){
   const btn = (id, label) => `<dt><button type="button" class="kbtn" data-a="midil:${id}" title="Neu zuweisen">${midimap[id] ? `<kbd>${esc(midiName(midimap[id]))}</kbd>` : `<span class="lbl2">keine</span>`}</button>${midimap[id] ? `<button type="button" class="kbtn" data-a="midix:${id}" title="Entfernen" style="min-width:0">✕</button>` : ""}</dt><dd>${esc(label)}</dd>`;
-  return `<dl class="hk">${MIDI_FADERS.map(f => btn(f[0], f[1] + " (Fader/Regler)")).join("")}${MIDI_BTNS.map(b => btn(b[0], b[1])).join("")}</dl>`;
+  const slots = Array.from({length: midiSlotCount() + 1}, (_, i) => btn("slot:" + (i + 1), slotLabel(i + 1))).join("");
+  return `<dl class="hk">${MIDI_FADERS.map(f => btn(f[0], f[1] + " (Fader/Regler)")).join("")}${MIDI_BTNS.map(b => btn(b[0], b[1])).join("")}</dl>
+    <span class="lbl2" style="display:block;margin-top:10px">Einwurf-Plätze – das Pad bleibt fest, gespielt wird das Lied an dieser Stelle der Einwurf-Liste. Nach dem Zuweisen geht es automatisch mit dem nächsten Platz weiter (Esc = fertig).</span>
+    <dl class="hk">${slots}</dl>`;
 }
 function midiSection(){
   if (!midiSupported()) return `<span class="lbl2">MIDI-Pad</span><p>Dieser Browser kann kein MIDI (iPhone/iPad/Safari). Am Laptop oder PC mit Edge oder Chrome geht es. Vom iPad aus steuerst du dann über die Fernbedienung.</p>`;
@@ -3818,16 +3830,18 @@ function midiSettingsAct(a, root){
   if (a.startsWith("midix:")) { delete midimap[a.slice(6)]; midiSaveMap(); refresh(); render(); return; }
   if (a.startsWith("midil:")) {
     const id = a.slice(6), fader = MIDI_FADERS.find(f => f[0] === id), btn = MIDI_BTNS.find(b => b[0] === id);
-    const label = fader ? fader[1] : btn ? btn[1] : id;
+    const label = fader ? fader[1] : btn ? btn[1] : id.startsWith("slot:") ? "Einwurf " + id.slice(5) : id;
     if (midiState() !== "on") { toast("Kein MIDI-Gerät verbunden."); return; }
     root.querySelectorAll(".kbtn").forEach(b => b.classList.toggle("wait", b.dataset.a === a));
     if (hint) { hint.hidden = false; hint.textContent = fader ? `Bewege jetzt den Fader/Regler für „${label}“ … (Esc = abbrechen)` : `Drück jetzt das Pad/die Taste für „${label}“ … (Esc = abbrechen)`; }
     midiCap = m => {
       if (fader) { if (m.kind !== "value") { toast("Das war eine Taste – bitte einen Fader oder Drehregler bewegen."); return false; } }
       else if (!(m.kind === "press" || (m.kind === "value" && m.up))) return false;
-      for (const k of Object.keys(midimap)) if (k !== id && midimap[k] === m.code) { const o = [...MIDI_BTNS, ...MIDI_FADERS].find(x => x[0] === k); toast(`${midiName(m.code)} war für „${o ? o[1] : k}“ belegt – dort jetzt entfernt.`, 4000); delete midimap[k]; }
+      for (const k of Object.keys(midimap)) if (k !== id && midimap[k] === m.code) { const o = [...MIDI_BTNS, ...MIDI_FADERS].find(x => x[0] === k); toast(`${midiName(m.code)} war für „${o ? o[1] : k.startsWith("slot:") ? "Einwurf " + k.slice(5) : k}“ belegt – dort jetzt entfernt.`, 4000); delete midimap[k]; }
       midimap[id] = m.code; midiSaveMap();
       if (hint) hint.hidden = true; refresh(); render();
+      // Einwurf-Plätze der Reihe nach: gleich auf das Pad für den nächsten Platz warten
+      if (id.startsWith("slot:")) { const nx = +id.slice(5) + 1; if (nx <= midiSlotCount() + 1) { midiSettingsAct("midil:slot:" + nx, root); return false; } }
       return true;
     };
     return;
