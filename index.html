@@ -404,7 +404,7 @@ body.remote .deck{box-shadow:inset 0 3px 0 var(--cyan)}
     </button>
     <button class="chip" id="rc" hidden style="background:transparent;cursor:pointer" title="Fernbedienung"><i></i><span class="lbl">Player</span></button>
     <button class="chip" id="sync" title="Speicherort" style="background:transparent;cursor:pointer"><i></i><span class="lbl">Lokal</span></button>
-    <div class="qsbox"><input id="qsTop" type="search" placeholder="⌕  Lied suchen …" autocomplete="off" aria-label="Lied suchen und spontan spielen (F9)" title="Lied suchen und spontan spielen (F9) – Enter: sofort, Shift+Enter: als Nächstes"><div class="qspop" id="qsPop" hidden><ul class="qs" id="qsTopL"></ul><p class="qshint">Enter = sofort spielen · Shift+Enter = als Nächstes · Esc = schließen. Das Programm läuft danach an derselben Stelle weiter.</p></div></div>
+    <div class="qsbox"><input id="qsTop" type="search" placeholder="⌕  Lied suchen …" autocomplete="off" aria-label="Lied suchen und spontan spielen" title="Lied suchen und spontan spielen – Enter: sofort, Shift+Enter: als Nächstes"><div class="qspop" id="qsPop" hidden><ul class="qs" id="qsTopL"></ul><p class="qshint">Enter = sofort spielen · Shift+Enter = als Nächstes · Esc = schließen. Das Programm läuft danach an derselben Stelle weiter.</p></div></div>
     <button class="ghost" id="libBtn"><span class="libtxt">Bibliothek</span><span class="hbtn" aria-label="Bibliothek">♫</span></button>
     <button class="ghost" id="setBtn" aria-label="Einstellungen und Tasten" title="Einstellungen und Tasten (?)">⚙</button>
   </header>
@@ -509,7 +509,7 @@ body.remote .deck{box-shadow:inset 0 3px 0 var(--cyan)}
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = s => { if (!isFinite(s) || s < 0) s = 0; s = Math.round(s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60; return (h ? h+":"+String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0"); };
-const APP_VERSION = "2026-12-25b";
+const APP_VERSION = "2026-12-25c";
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 const MAX_SYNC = 14.5 * 1024 * 1024; // größer passt nicht in den Online-Speicher
 const SETTING_KEYS = ["keys","fade","xfade","xend","auto", "midi"];
@@ -547,10 +547,10 @@ const ACTIONS = [
   ["play","Abspielen / Pause","Space"], ["go","GO: gewählten Titel bzw. Ablaufpunkt starten","Enter"], ["check","Ablaufpunkt abhaken","Shift+Enter"],
   ["down","Auswahl nach unten","ArrowDown"], ["up","Auswahl nach oben","ArrowUp"], ["next","Nächstes Lied","ArrowRight"],
   ["restart","Lied neu starten","ArrowLeft"], ["fade","Fade (Ausblenden)","PageDown"], ["stop","Sofort stoppen","End"],
-  ["tab","Ablauf / Programm wechseln","Tab"], ["fadeUp","Fade-Zeit länger","+"], ["fadeDn","Fade-Zeit kürzer","-"],
-  ["pUp","Lautstärke Programm lauter","F2"], ["pDn","Lautstärke Programm leiser","F1"], ["eUp","Lautstärke Einwürfe lauter","F4"], ["eDn","Lautstärke Einwürfe leiser","F3"],
-  ["mUp","Gesamtlautstärke lauter","F8"], ["mDn","Gesamtlautstärke leiser","F7"], ["search","Lied suchen und spontan spielen","F9"], ["help","Einstellungen und Tasten öffnen","?"]];
-let keymap = Object.assign(Object.fromEntries(ACTIONS.map(a=>[a[0],a[2]])), ls.get("keys", {}));
+  ["tab","Ablauf / Programm wechseln","Tab"], ["help","Einstellungen und Tasten öffnen","?"]];
+// Tastenbelegung nur für die Aktionen oben (alte Einträge wie Lautstärke- oder Fade-Tasten fallen weg)
+const keymapOf = o => Object.fromEntries(ACTIONS.map(a => [a[0], o && typeof o[a[0]] === "string" ? o[a[0]] : a[2]]));
+let keymap = keymapOf(ls.get("keys", {}));
 const NAMES = {Space:"Leertaste",ArrowUp:"↑",ArrowDown:"↓",ArrowLeft:"←",ArrowRight:"→",PageDown:"Bild ↓",PageUp:"Bild ↑",End:"Ende",Home:"Pos1",Enter:"Enter",Tab:"Tab",Backspace:"⌫",Delete:"Entf",Insert:"Einfg"};
 function keyName(c){ if (!c || c === "none") return ""; const parts = c === "+" ? ["+"] : c.endsWith("++") ? [...c.slice(0,-2).split("+"), "+"] : c.split("+"); return parts.map(x => NAMES[x] || (x.length===1 ? x.toUpperCase() : x)).join(" + "); }
 function normKey(e){
@@ -1403,7 +1403,7 @@ async function importFiles(fileList){
     let j; try { j = JSON.parse(await json.blob.text()); } catch { toast("Die Datei „" + json.name + "“ ist keine Showplayer-Sicherung."); return; }
     if (!j || j.app !== "showplayer" || !Array.isArray(j.recs)) { toast("Das ist keine Showplayer-Sicherung."); return; }
     for (const d of j.recs) if (mergeRemote(d)) nRec++;
-    const st = j.settings; if (st && (st.at||0) > +ls.get("settingsAt", 0)) { if (st.keys) { ls.set("keys", st.keys); keymap = Object.assign(Object.fromEntries(ACTIONS.map(a=>[a[0],a[2]])), st.keys); } if (st.fade) { fadeSec = st.fade; ls.set("fade", fadeSec); } if (st.xfade != null) { xSec = st.xfade; ls.set("xfade", xSec); } if (st.xend != null) { xEnd = st.xend; ls.set("xend", xEnd); } if (st.auto != null) { auto = st.auto; ls.set("auto", auto); } if (st.midi) { midimap = st.midi; ls.set("midi", midimap); } ls.set("settingsAt", st.at); }
+    const st = j.settings; if (st && (st.at||0) > +ls.get("settingsAt", 0)) { if (st.keys) { ls.set("keys", st.keys); keymap = keymapOf(st.keys); } if (st.fade) { fadeSec = st.fade; ls.set("fade", fadeSec); } if (st.xfade != null) { xSec = st.xfade; ls.set("xfade", xSec); } if (st.xend != null) { xEnd = st.xend; ls.set("xend", xEnd); } if (st.auto != null) { auto = st.auto; ls.set("auto", auto); } if (st.midi) { midimap = st.midi; ls.set("midi", midimap); } ls.set("settingsAt", st.at); }
   }
   for (const x of entries) {
     const m = x.name.match(/\[([a-z0-9]+)\]\.[^./]+$/i); if (!m) continue;
@@ -2774,7 +2774,7 @@ async function odRun(){
         const st = remote.settings;
         if (st && (st.at || 0) > +ls.get("settingsAt", 0)) {
           try { if (st.keys) localStorage.setItem("sp_keys", JSON.stringify(st.keys)); localStorage.setItem("sp_fade", JSON.stringify(st.fade)); localStorage.setItem("sp_xfade", JSON.stringify(st.xfade)); if (st.xend != null) localStorage.setItem("sp_xend", JSON.stringify(st.xend)); localStorage.setItem("sp_auto", JSON.stringify(st.auto)); if (st.midi) localStorage.setItem("sp_midi", JSON.stringify(st.midi)); localStorage.setItem("sp_settingsAt", String(st.at)); } catch {}
-          keymap = Object.assign(Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])), st.keys || {}); fadeSec = st.fade ?? fadeSec; xSec = st.xfade ?? xSec; xEnd = st.xend ?? xEnd; auto = st.auto ?? auto; if (st.midi) midimap = st.midi; changed = true;
+          keymap = keymapOf(st.keys); fadeSec = st.fade ?? fadeSec; xSec = st.xfade ?? xSec; xEnd = st.xend ?? xEnd; auto = st.auto ?? auto; if (st.midi) midimap = st.midi; changed = true;
         }
       }
       if (changed) { cleanTitles(); if (!ev()) curEv = events()[0]?.id || null; render(); scheduleDirSave(); }
@@ -2922,7 +2922,7 @@ async function connectDir(h, ask){
       for (const d of file.recs) mergeRemote(d);
       const st = file.settings; if (st && (st.at||0) > +ls.get("settingsAt", 0)) {
         try { if (st.keys) localStorage.setItem("sp_keys", JSON.stringify(st.keys)); localStorage.setItem("sp_fade", JSON.stringify(st.fade)); localStorage.setItem("sp_xfade", JSON.stringify(st.xfade)); if (st.xend != null) localStorage.setItem("sp_xend", JSON.stringify(st.xend)); localStorage.setItem("sp_auto", JSON.stringify(st.auto)); if (st.midi) localStorage.setItem("sp_midi", JSON.stringify(st.midi)); localStorage.setItem("sp_settingsAt", String(st.at)); } catch {}
-        keymap = Object.assign(Object.fromEntries(ACTIONS.map(a=>[a[0],a[2]])), st.keys || {}); fadeSec = st.fade ?? fadeSec; xSec = st.xfade ?? xSec; xEnd = st.xend ?? xEnd; auto = st.auto ?? auto; if (st.midi) midimap = st.midi;
+        keymap = keymapOf(st.keys); fadeSec = st.fade ?? fadeSec; xSec = st.xfade ?? xSec; xEnd = st.xend ?? xEnd; auto = st.auto ?? auto; if (st.midi) midimap = st.midi;
       }
     }
     songFiles.clear(); await scanSongs();
@@ -3630,7 +3630,7 @@ setTimeout(normQueue, 5000); setInterval(normQueue, 45000);
 
 /* ---------- MIDI-Pad (Web MIDI: Edge/Chrome am PC/Laptop) ---------- */
 // Belegung pro Gerät: Aktion -> Code ("n:Kanal:Note", "c:Kanal:CC", "p:Kanal" = Pitch-Fader, "g:Kanal:Programm")
-const MIDI_BTNS = [...ACTIONS.filter(a => a[0] !== "help"), ["auto","Auto weiter an/aus"], ["mix","Lautstärke-Fenster öffnen"], ["help","Einstellungen öffnen"]];
+const MIDI_BTNS = [...ACTIONS.filter(a => a[0] !== "help"), ["auto","Auto weiter an/aus"]];
 const MIDI_FADERS = [["volM","Gesamtlautstärke","m"], ["volP","Lautstärke Programm & Ablauf","p"], ["volE","Lautstärke Einwürfe","e"]];
 const midiSupported = () => !!navigator.requestMIDIAccess;
 function midiInputs(){ return midiAcc ? [...midiAcc.inputs.values()].filter(i => i.state !== "disconnected") : []; }
@@ -3760,16 +3760,12 @@ function midiRun(id){
 }
 // Einwürfe: eigenes Pad am Einwurf, sonst Pad-Reihe ab „erstem Einwurf-Pad“ in Reihenfolge der Einwürfe
 function midiPoolMap(e){
-  const res = new Map(), used = new Set(Object.entries(midimap).filter(([k, v]) => k !== "poolBase" && v).map(([, v]) => v));
+  const res = new Map(), used = new Set([...MIDI_BTNS, ...MIDI_FADERS].map(x => midimap[x[0]]).filter(Boolean));
   e.pool.forEach(it => { if (it.midi && it.midi !== "none" && !used.has(it.midi)) { res.set(it.midi, it.k); used.add(it.midi); } });
-  const base = midimap.poolBase;
-  if (base && base.startsWith("n:")) {
-    const [, ch, n0] = base.split(":"); let n = +n0;
-    for (const it of e.pool.filter(x => playable(x.sid))) { if (it.midi) continue; while (n < 128 && used.has(`n:${ch}:${n}`)) n++; if (n >= 128) break; res.set(`n:${ch}:${n}`, it.k); used.add(`n:${ch}:${n}`); n++; }
-  }
+
   return res;
 }
-function midiPoolLabel(e, it){ for (const [c, k] of midiPoolMap(e)) if (k === it.k) return midiName(c) + (it.midi ? "" : ", automatisch"); return "keins"; }
+function midiPoolLabel(e, it){ for (const [c, k] of midiPoolMap(e)) if (k === it.k) return midiName(c); return "keins"; }
 function midiPool(code){
   const e = ev(); if (!e) return;
   const k = midiPoolMap(e).get(code); if (!k) return;
@@ -3779,10 +3775,9 @@ function midiPoolSheet(e, it, s){
   sheet(`<h4>MIDI-Pad für „${esc(s.title)}“</h4>
     <p>${midiState() === "on" ? "Drück jetzt das gewünschte Pad am MIDI-Gerät." : "Kein MIDI-Gerät verbunden. Unter Einstellungen → MIDI-Pad einschalten und Gerät anschließen."}</p>
     <div style="display:flex;gap:10px;align-items:center"><span class="lbl2">Jetzt:</span><kbd id="mpNow" style="font-size:14px;height:30px;padding:0 10px">${esc(midiPoolLabel(e, it))}</kbd></div>
-    <div class="acts"><button class="sec" data-a="auto" style="margin-right:auto">Automatisch</button><button class="sec" data-a="none">Ohne Pad</button><button class="pri" data-a="close">Fertig</button></div>`,
+    <div class="acts"><button class="sec" data-a="none" style="margin-right:auto">Ohne Pad</button><button class="pri" data-a="close">Fertig</button></div>`,
   a => {
-    if (a==="auto") { delete it.midi; save(e); render(); return true; }
-    if (a==="none") { it.midi = "none"; save(e); render(); return true; }
+    if (a==="none") { delete it.midi; save(e); render(); return true; }
     return true;
   });
   midiCap = m => {
@@ -3804,7 +3799,7 @@ function midiStatHtml(){
 }
 function midiList(){
   const btn = (id, label) => `<dt><button type="button" class="kbtn" data-a="midil:${id}" title="Neu zuweisen">${midimap[id] ? `<kbd>${esc(midiName(midimap[id]))}</kbd>` : `<span class="lbl2">keine</span>`}</button>${midimap[id] ? `<button type="button" class="kbtn" data-a="midix:${id}" title="Entfernen" style="min-width:0">✕</button>` : ""}</dt><dd>${esc(label)}</dd>`;
-  return `<dl class="hk">${MIDI_FADERS.map(f => btn(f[0], f[1] + " (Fader/Regler)")).join("")}${btn("poolBase", "Erstes Einwurf-Pad – die folgenden Pads spielen die Einwürfe der Reihe nach")}${MIDI_BTNS.map(b => btn(b[0], b[1])).join("")}</dl>`;
+  return `<dl class="hk">${MIDI_FADERS.map(f => btn(f[0], f[1] + " (Fader/Regler)")).join("")}${MIDI_BTNS.map(b => btn(b[0], b[1])).join("")}</dl>`;
 }
 function midiSection(){
   if (!midiSupported()) return `<span class="lbl2">MIDI-Pad</span><p>Dieser Browser kann kein MIDI (iPhone/iPad/Safari). Am Laptop oder PC mit Edge oder Chrome geht es. Vom iPad aus steuerst du dann über die Fernbedienung.</p>`;
@@ -3823,15 +3818,14 @@ function midiSettingsAct(a, root){
   if (a.startsWith("midix:")) { delete midimap[a.slice(6)]; midiSaveMap(); refresh(); render(); return; }
   if (a.startsWith("midil:")) {
     const id = a.slice(6), fader = MIDI_FADERS.find(f => f[0] === id), btn = MIDI_BTNS.find(b => b[0] === id);
-    const label = fader ? fader[1] : btn ? btn[1] : "Erstes Einwurf-Pad";
+    const label = fader ? fader[1] : btn ? btn[1] : id;
     if (midiState() !== "on") { toast("Kein MIDI-Gerät verbunden."); return; }
     root.querySelectorAll(".kbtn").forEach(b => b.classList.toggle("wait", b.dataset.a === a));
     if (hint) { hint.hidden = false; hint.textContent = fader ? `Bewege jetzt den Fader/Regler für „${label}“ … (Esc = abbrechen)` : `Drück jetzt das Pad/die Taste für „${label}“ … (Esc = abbrechen)`; }
     midiCap = m => {
       if (fader) { if (m.kind !== "value") { toast("Das war eine Taste – bitte einen Fader oder Drehregler bewegen."); return false; } }
-      else if (id === "poolBase") { if (!m.code.startsWith("n:") || m.kind !== "press") { toast("Bitte ein Pad drücken, das eine Note sendet."); return false; } }
       else if (!(m.kind === "press" || (m.kind === "value" && m.up))) return false;
-      for (const k of Object.keys(midimap)) if (k !== id && midimap[k] === m.code) { const o = [...MIDI_BTNS, ...MIDI_FADERS].find(x => x[0] === k); toast(`${midiName(m.code)} war für „${o ? o[1] : "Erstes Einwurf-Pad"}“ belegt – dort jetzt entfernt.`, 4000); delete midimap[k]; }
+      for (const k of Object.keys(midimap)) if (k !== id && midimap[k] === m.code) { const o = [...MIDI_BTNS, ...MIDI_FADERS].find(x => x[0] === k); toast(`${midiName(m.code)} war für „${o ? o[1] : k}“ belegt – dort jetzt entfernt.`, 4000); delete midimap[k]; }
       midimap[id] = m.code; midiSaveMap();
       if (hint) hint.hidden = true; refresh(); render();
       return true;
