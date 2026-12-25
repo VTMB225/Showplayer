@@ -509,10 +509,10 @@ body.remote .deck{box-shadow:inset 0 3px 0 var(--cyan)}
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = s => { if (!isFinite(s) || s < 0) s = 0; s = Math.round(s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60; return (h ? h+":"+String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0"); };
-const APP_VERSION = "2026-12-15a";
+const APP_VERSION = "2026-12-25a";
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 const MAX_SYNC = 14.5 * 1024 * 1024; // größer passt nicht in den Online-Speicher
-const SETTING_KEYS = ["keys","fade","xfade","xend","auto"];
+const SETTING_KEYS = ["keys","fade","xfade","xend","auto", "midi"];
 const ls = { get(k,d){ try{ const v = localStorage.getItem("sp_"+k); return v==null?d:JSON.parse(v);}catch{return d;} }, set(k,v){ try{ localStorage.setItem("sp_"+k, JSON.stringify(v)); }catch{} if (SETTING_KEYS.includes(k)) { try { localStorage.setItem("sp_settingsAt", String(Date.now())); } catch {} scheduleDirSave(); odSchedule(); } } };
 
 /* ---------- Lokaler Speicher (IndexedDB) ---------- */
@@ -1363,7 +1363,7 @@ async function readZip(file){
   }
   return out;
 }
-function backupData(){ return JSON.stringify({app:"showplayer", version:1, saved: Date.now(), settings: {keys: ls.get("keys", null), fade: fadeSec, xfade: xSec, xend: xEnd, auto, at: Date.now()}, recs: [...recs.values()]}); }
+function backupData(){ return JSON.stringify({app:"showplayer", version:1, saved: Date.now(), settings: {keys: ls.get("keys", null), midi: ls.get("midi", null), fade: fadeSec, xfade: xSec, xend: xEnd, auto, at: Date.now()}, recs: [...recs.values()]}); }
 async function saveFile(filename, data){
   try { const blob = data instanceof Blob ? data : new Blob([data], {type:"application/json"}); const u = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = u; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); return true; }
   catch { toast("Speichern hat nicht geklappt."); return false; }
@@ -1390,7 +1390,7 @@ async function importFiles(fileList){
     let j; try { j = JSON.parse(await json.blob.text()); } catch { toast("Die Datei „" + json.name + "“ ist keine Showplayer-Sicherung."); return; }
     if (!j || j.app !== "showplayer" || !Array.isArray(j.recs)) { toast("Das ist keine Showplayer-Sicherung."); return; }
     for (const d of j.recs) if (mergeRemote(d)) nRec++;
-    const st = j.settings; if (st && (st.at||0) > +ls.get("settingsAt", 0)) { if (st.keys) { ls.set("keys", st.keys); keymap = Object.assign(Object.fromEntries(ACTIONS.map(a=>[a[0],a[2]])), st.keys); } if (st.fade) { fadeSec = st.fade; ls.set("fade", fadeSec); } if (st.xfade != null) { xSec = st.xfade; ls.set("xfade", xSec); } if (st.xend != null) { xEnd = st.xend; ls.set("xend", xEnd); } if (st.auto != null) { auto = st.auto; ls.set("auto", auto); } ls.set("settingsAt", st.at); }
+    const st = j.settings; if (st && (st.at||0) > +ls.get("settingsAt", 0)) { if (st.keys) { ls.set("keys", st.keys); keymap = Object.assign(Object.fromEntries(ACTIONS.map(a=>[a[0],a[2]])), st.keys); } if (st.fade) { fadeSec = st.fade; ls.set("fade", fadeSec); } if (st.xfade != null) { xSec = st.xfade; ls.set("xfade", xSec); } if (st.xend != null) { xEnd = st.xend; ls.set("xend", xEnd); } if (st.auto != null) { auto = st.auto; ls.set("auto", auto); } if (st.midi) { midimap = st.midi; ls.set("midi", midimap); } ls.set("settingsAt", st.at); }
   }
   for (const x of entries) {
     const m = x.name.match(/\[([a-z0-9]+)\]\.[^./]+$/i); if (!m) continue;
@@ -2760,14 +2760,14 @@ async function odRun(){
         for (const d of remote.recs) { rm.set(d.id, d); if (mergeRemote(d)) changed = true; }
         const st = remote.settings;
         if (st && (st.at || 0) > +ls.get("settingsAt", 0)) {
-          try { if (st.keys) localStorage.setItem("sp_keys", JSON.stringify(st.keys)); localStorage.setItem("sp_fade", JSON.stringify(st.fade)); localStorage.setItem("sp_xfade", JSON.stringify(st.xfade)); if (st.xend != null) localStorage.setItem("sp_xend", JSON.stringify(st.xend)); localStorage.setItem("sp_auto", JSON.stringify(st.auto)); localStorage.setItem("sp_settingsAt", String(st.at)); } catch {}
-          keymap = Object.assign(Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])), st.keys || {}); fadeSec = st.fade ?? fadeSec; xSec = st.xfade ?? xSec; xEnd = st.xend ?? xEnd; auto = st.auto ?? auto; changed = true;
+          try { if (st.keys) localStorage.setItem("sp_keys", JSON.stringify(st.keys)); localStorage.setItem("sp_fade", JSON.stringify(st.fade)); localStorage.setItem("sp_xfade", JSON.stringify(st.xfade)); if (st.xend != null) localStorage.setItem("sp_xend", JSON.stringify(st.xend)); localStorage.setItem("sp_auto", JSON.stringify(st.auto)); if (st.midi) localStorage.setItem("sp_midi", JSON.stringify(st.midi)); localStorage.setItem("sp_settingsAt", String(st.at)); } catch {}
+          keymap = Object.assign(Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])), st.keys || {}); fadeSec = st.fade ?? fadeSec; xSec = st.xfade ?? xSec; xEnd = st.xend ?? xEnd; auto = st.auto ?? auto; if (st.midi) midimap = st.midi; changed = true;
         }
       }
       if (changed) { cleanTitles(); if (!ev()) curEv = events()[0]?.id || null; render(); scheduleDirSave(); }
       const needPut = !got || [...recs.values()].some(r => { const x = rm.get(r.id); return !x || (r.updated || 0) > (x.updated || 0); }) || (+ls.get("settingsAt", 0) > (remote?.settings?.at || 0));
       if (needPut) {
-        const body = JSON.stringify({app:"showplayer", version:1, saved: Date.now(), settings: {keys: ls.get("keys", null), fade: fadeSec, xfade: xSec, xend: xEnd, auto, at: +ls.get("settingsAt", 0)}, recs: [...recs.values()]});
+        const body = JSON.stringify({app:"showplayer", version:1, saved: Date.now(), settings: {keys: ls.get("keys", null), midi: ls.get("midi", null), fade: fadeSec, xfade: xSec, xend: xEnd, auto, at: +ls.get("settingsAt", 0)}, recs: [...recs.values()]});
         const stt = await cloud.put("showplayer-daten.json", body, "application/json", etag);
         if (stt === 412 || stt === 409) continue;
         if (stt < 200 || stt >= 300) throw new Error("Speichern in " + cloud.name() + " fehlgeschlagen (" + stt + ")");
@@ -2872,7 +2872,7 @@ const DATA = "showplayer-daten.json";
 const safeName = n => n.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 80) || "Lied";
 function scheduleDirSave(){ if (!dirOk) return; clearTimeout(dirT); dirT = setTimeout(dirSave, 600); }
 async function writeFile(dh, name, data){ const fh = await dh.getFileHandle(name, {create:true}); const w = await fh.createWritable(); await w.write(data); await w.close(); }
-function settingsObj(){ return {keys: ls.get("keys", null), fade: ls.get("fade", 3), xfade: ls.get("xfade", 1.2), xend: ls.get("xend", 0), auto: ls.get("auto", true), at: +ls.get("settingsAt", 0)}; }
+function settingsObj(){ return {keys: ls.get("keys", null), midi: ls.get("midi", null), fade: ls.get("fade", 3), xfade: ls.get("xfade", 1.2), xend: ls.get("xend", 0), auto: ls.get("auto", true), at: +ls.get("settingsAt", 0)}; }
 async function dirSave(){
   if (!dirOk) return; if (dirSaving) { dirAgain = true; return; }
   dirSaving = true; dirBusy = true; setSync();
@@ -2908,8 +2908,8 @@ async function connectDir(h, ask){
       try { await writeFile(h, "showplayer-daten.sicherung.json", JSON.stringify(file)); } catch {}
       for (const d of file.recs) mergeRemote(d);
       const st = file.settings; if (st && (st.at||0) > +ls.get("settingsAt", 0)) {
-        try { if (st.keys) localStorage.setItem("sp_keys", JSON.stringify(st.keys)); localStorage.setItem("sp_fade", JSON.stringify(st.fade)); localStorage.setItem("sp_xfade", JSON.stringify(st.xfade)); if (st.xend != null) localStorage.setItem("sp_xend", JSON.stringify(st.xend)); localStorage.setItem("sp_auto", JSON.stringify(st.auto)); localStorage.setItem("sp_settingsAt", String(st.at)); } catch {}
-        keymap = Object.assign(Object.fromEntries(ACTIONS.map(a=>[a[0],a[2]])), st.keys || {}); fadeSec = st.fade ?? fadeSec; xSec = st.xfade ?? xSec; xEnd = st.xend ?? xEnd; auto = st.auto ?? auto;
+        try { if (st.keys) localStorage.setItem("sp_keys", JSON.stringify(st.keys)); localStorage.setItem("sp_fade", JSON.stringify(st.fade)); localStorage.setItem("sp_xfade", JSON.stringify(st.xfade)); if (st.xend != null) localStorage.setItem("sp_xend", JSON.stringify(st.xend)); localStorage.setItem("sp_auto", JSON.stringify(st.auto)); if (st.midi) localStorage.setItem("sp_midi", JSON.stringify(st.midi)); localStorage.setItem("sp_settingsAt", String(st.at)); } catch {}
+        keymap = Object.assign(Object.fromEntries(ACTIONS.map(a=>[a[0],a[2]])), st.keys || {}); fadeSec = st.fade ?? fadeSec; xSec = st.xfade ?? xSec; xEnd = st.xend ?? xEnd; auto = st.auto ?? auto; if (st.midi) midimap = st.midi;
       }
     }
     songFiles.clear(); await scanSongs();
