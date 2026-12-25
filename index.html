@@ -509,7 +509,7 @@ body.remote .deck{box-shadow:inset 0 3px 0 var(--cyan)}
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = s => { if (!isFinite(s) || s < 0) s = 0; s = Math.round(s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60; return (h ? h+":"+String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0"); };
-const APP_VERSION = "2026-12-25a";
+const APP_VERSION = "2026-12-25b";
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 const MAX_SYNC = 14.5 * 1024 * 1024; // größer passt nicht in den Online-Speicher
 const SETTING_KEYS = ["keys","fade","xfade","xend","auto", "midi"];
@@ -541,7 +541,7 @@ let dirty = new Set(ls.get("dirty", []));
 let curEv = ls.get("cur", null);
 let auto = ls.get("auto", true);
 let fadeSec = ls.get("fade", 3), xSec = ls.get("xfade", 1.2), xEnd = ls.get("xend", 0);
-let selProg = null, selRun = null;   // per Pfeiltasten gewählter Eintrag (null = folgt dem nächsten)
+let selProg = null, selRun = null, lastRun = null;   // per Pfeiltasten gewählter Eintrag (null = folgt dem nächsten)
 const POOL_KEYS = "1234567890qwertzuiopasdfghjklyxcvbnm".split("");
 const ACTIONS = [
   ["play","Abspielen / Pause","Space"], ["go","GO: gewählten Titel bzw. Ablaufpunkt starten","Enter"], ["check","Ablaufpunkt abhaken","Shift+Enter"],
@@ -1056,7 +1056,7 @@ async function start(e, it, src, opt){
   if (au._url) URL.revokeObjectURL(au._url);
   au._url = player.url = URL.createObjectURL(blob);
   Object.assign(player, {sid:s.id, k:it.k, src, evId:e.id, halted:false, pend:null});
-  if (src === "run") selRun = null; if (src === "prog") selProg = null;
+  if (src === "run") { selRun = null; lastRun = {evId: e.id, k: it.k}; } if (src === "prog") selProg = null;
   au._src = src; au._sid = s.id; applyLevels(true);
   setVol(xo > 0.25 ? 0 : 1); au.src = player.url;
   try { await au.play(); } catch { toast("Zum Abspielen einmal auf Play tippen."); }
@@ -1178,8 +1178,21 @@ function moveSel(dir){
 function goSel(shift){
   const e = ev(); if (!e) return; unlock();
   if ($("#main").dataset.tab === "run") {
-    const p = rd(e).find(x => x.k === selRun) || nowPoint(e); if (!p) return;
+    let p = rd(e).find(x => x.k === selRun) || nowPoint(e); if (!p) return;
     if (shift) { p.done = !p.done; save(e); selRun = null; render(); return; }
+    // Zuletzt gestarteter Ablaufpunkt ist fertig (Musik zu Ende, ausgeblendet oder gestoppt)?
+    // Dann abhaken und gleich den nächsten offenen Punkt mit Musik starten.
+    if (!selRun && lastRun && lastRun.evId === e.id && lastRun.k === p.k && !(player.src === "run" && player.k === p.k && player.sid)) {
+      if (player.halted && player.pend && player.pend.k === p.k && playable(player.pend.sid)) { playRun(p.k, player.pend.sid); return; }
+      const pts = rd(e), i = pts.indexOf(p);
+      const hasMusic = x => x.songs.some(id => song(id) && !song(id).deleted);
+      const nx = pts.slice(i + 1).find(x => !x.done && hasMusic(x));
+      const upto = nx ? pts.indexOf(nx) : i + 1;
+      for (let j = i; j < upto; j++) pts[j].done = true;   // fertigen Punkt und übersprungene Punkte ohne Musik abhaken
+      save(e); lastRun = null;
+      if (!nx) { render(); toast("„" + p.title + "“ abgehakt – kein weiterer Ablaufpunkt mit Musik."); return; }
+      p = nx;
+    }
     const sid = p.songs.find(id => song(id) && !song(id).deleted);
     if (sid) playRun(p.k, sid); else toast("Dieser Punkt hat keine Musik.");
     return;
@@ -2960,6 +2973,7 @@ function pushState(force){
 function applyMirror(st){
   R.mirror = st; R.mirrorAt = Date.now();
   Object.assign(player, {sid: st.sid || null, k: st.k || null, src: st.src || null, evId: st.evId || null, halted: !!st.halted, pend: st.pend || null});
+  if (st.src === "run" && st.k && st.evId) lastRun = {evId: st.evId, k: st.k};
   if (st.evId) { const s2 = stOf(st.evId); s2.lastKey = st.lastKey; s2.lastIdx = st.lastIdx ?? -1; s2.played = new Set(st.played || []); s2.queue = st.queue || []; if (!curEv || !evById(curEv)) curEv = st.evId; }
 }
 function execCmd(d){
