@@ -509,7 +509,7 @@ body.remote .deck{box-shadow:inset 0 3px 0 var(--cyan)}
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = s => { if (!isFinite(s) || s < 0) s = 0; s = Math.round(s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60; return (h ? h+":"+String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0"); };
-const APP_VERSION = "2026-12-25d";
+const APP_VERSION = "2026-12-25e";
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 const MAX_SYNC = 14.5 * 1024 * 1024; // größer passt nicht in den Online-Speicher
 const SETTING_KEYS = ["keys","fade","xfade","xend","auto", "midi"];
@@ -3821,11 +3821,65 @@ function midiSection(){
     ${midiOn ? `<p id="midiHint" hidden style="color:var(--amber);font-weight:600"></p>
     <div id="midiWrap">${midiList()}</div>
     <p>Tipp: Nach dem Öffnen der App einmal irgendwo hinklicken – erst dann darf der Browser Ton abspielen. Die Belegung gilt für dieses Gerät.</p>
-    <div class="acts" style="justify-content:flex-start"><button class="sec" data-a="midiclear">MIDI-Belegung löschen</button></div>` : ""}`;
+    <div class="acts" style="justify-content:flex-start"><button class="sec" data-a="midiprint">Belegung drucken</button><button class="sec" data-a="midiclear">MIDI-Belegung löschen</button></div>` : ""}`;
+}
+/* ---------- Druckansicht der Pad-Belegung (APC mini mk2, auch erstes APC mini) ---------- */
+function midiPrintPos(code){
+  const [t, , x] = String(code || "").split(":"); const n = +x;
+  if (t === "c" && n >= 48 && n <= 56) return "F" + (n - 47);
+  if (t !== "n") return null;
+  if (n >= 0 && n <= 63) return "P" + (n + 1);
+  if (n >= 100 && n <= 107) return "T" + (n - 99);   // mk2
+  if (n >= 112 && n <= 119) return "S" + (n - 111);  // mk2
+  if (n === 122 || n === 98) return "SH";
+  if (n >= 64 && n <= 71) return "T" + (n - 63);     // erstes APC mini
+  if (n >= 82 && n <= 89) return "S" + (n - 81);
+  return null;
+}
+function midiPrint(){
+  const e = ev(), lab = new Map(), add = (pos, txt, kind) => { if (!pos) return; if (!lab.has(pos)) lab.set(pos, []); lab.get(pos).push({txt, kind}); };
+  const other = [];
+  for (const f of MIDI_FADERS) if (midimap[f[0]]) { const p = midiPrintPos(midimap[f[0]]); if (p) add(p, f[1], "fn"); else other.push(midiName(midimap[f[0]]) + ": " + f[1]); }
+  for (const b of MIDI_BTNS) if (midimap[b[0]]) { const p = midiPrintPos(midimap[b[0]]); if (p) add(p, b[1], "fn"); else other.push(midiName(midimap[b[0]]) + ": " + b[1]); }
+  const items = e ? midiSlotItems(e) : [];
+  for (const k of Object.keys(midimap)) if (k.startsWith("slot:") && midimap[k]) {
+    const n = +k.slice(5), it = items[n - 1], so = it && song(it.sid), t = "Einwurf " + n + (so ? ": " + so.title : " (frei)");
+    const p = midiPrintPos(midimap[k]); if (p) add(p, t, so ? "ew" : "ewfree"); else other.push(midiName(midimap[k]) + ": " + t);
+  }
+  const cell = (pos, title) => { const l = lab.get(pos) || []; const kind = l.some(x => x.kind === "fn") ? "fn" : l.some(x => x.kind === "ew") ? "ew" : l.length ? "ewfree" : "";
+    return `<div class="box ${kind}"><span class="nm">${esc(title)}</span>${l.map(x => `<div class="tx">${esc(x.txt)}</div>`).join("")}</div>`; };
+  const SC = ["CLIP STOP","SOLO","MUTE","REC ARM","SELECT","DRUM","NOTE","STOP ALL CLIPS"], TR = ["VOLUME","PAN","SEND","DEVICE","▲","▼","◀","▶"];
+  let grid = "";
+  for (let r = 7; r >= 0; r--) { for (let c = 0; c < 8; c++) grid += cell("P" + (r * 8 + c + 1), "Pad " + (r * 8 + c + 1)); const i = 8 - r; grid += `<div class="side">${cell("S" + i, SC[i - 1] + " · S" + i)}</div>`; }
+  let tr = ""; for (let i = 1; i <= 8; i++) tr += cell("T" + i, TR[i - 1] + " · T" + i); tr += cell("SH", "SHIFT");
+  let fd = ""; for (let i = 1; i <= 9; i++) fd += `<div><div class="fader"><i></i><b></b></div>${cell("F" + i, "F" + i + (i === 9 ? " (Master)" : ""))}</div>`;
+  const today = new Date().toLocaleDateString("de-DE");
+  const html = `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>APC mini – Belegung${e ? " – " + esc(e.name) : ""}</title><style>
+@page{size:A4 landscape;margin:9mm}*{box-sizing:border-box}body{margin:0;font:11px/1.25 system-ui,-apple-system,"Segoe UI",sans-serif;color:#141414;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+h1{font-size:18px;margin:0}.hd{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:6px}.hd span{font-size:12px;color:#444}
+.dev{border:2px solid #141414;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px}
+.g{display:grid;grid-template-columns:repeat(8,minmax(0,1fr)) 1.15fr;gap:5px}
+.box{border:1.3px solid #333;border-radius:5px;padding:2px 4px;min-height:52px;overflow:hidden}.box .nm{display:block;font-size:8px;font-weight:600;color:#6b6b6b}
+.tx{font-size:10px;font-weight:600;word-break:break-word}.fn{background:#eef1f6}.ew{background:#ffe7cc}.ewfree{background:#fff6ec}
+.side .box{border-style:dashed}.trk .box{min-height:38px;border-style:dashed}.fader{position:relative;height:30px;display:flex;justify-content:center;margin-bottom:3px}
+.fader i{width:4px;background:#bbb;border-radius:2px}.fader b{position:absolute;top:9px;width:30px;height:11px;border:1.3px solid #333;background:#fff;border-radius:3px}
+.ft{margin-top:6px;font-size:9px;color:#555;display:flex;justify-content:space-between;gap:12px}.lg i{display:inline-block;width:10px;height:10px;border:1px solid #333;border-radius:2px;vertical-align:-1px;margin:0 3px 0 10px}
+.no{position:fixed;bottom:10px;right:10px;font-size:14px;padding:8px 14px}@media print{.no{display:none}}
+</style></head><body>
+<div class="hd"><h1>APC mini mk2 – Belegung Showplayer</h1><span>${e ? "Veranstaltung: <b>" + esc(e.name) + "</b>" + (e.date ? " · " + esc(dFmt(e.date)) : "") + " · " : ""}Stand ${today}</span></div>
+<div class="dev"><div class="g">${grid}</div><div class="g trk">${tr}</div><div class="g">${fd}</div></div>
+<div class="ft"><span>Pad 1 = unten links, Pad 64 = oben rechts · S1–S8 = Tasten rechts von oben · T1–T8 = Tasten unter den Pads von links${other.length ? " · Sonst: " + esc(other.join(" · ")) : ""}</span>
+<span class="lg"><i style="background:#eef1f6"></i>Funktion<i style="background:#ffe7cc"></i>Einwurf<i style="background:#fff6ec"></i>Einwurf-Platz ohne Lied</span></div>
+<button class="no" onclick="print()">Drucken</button>
+<script>setTimeout(function(){ print(); }, 300);<\/script></body></html>`;
+  const w = window.open("", "_blank");
+  if (!w) { toast("Das Druckfenster wurde blockiert – bitte Pop-ups für den Showplayer erlauben.", 6000); return; }
+  w.document.open(); w.document.write(html); w.document.close();
 }
 function midiSettingsAct(a, root){
   const refresh = () => { const w = root.querySelector("#midiWrap"); if (w) w.innerHTML = midiList(); };
   const hint = root.querySelector("#midiHint");
+  if (a === "midiprint") { midiPrint(); return; }
   if (a === "midiclear") { confirmSheet("MIDI-Belegung löschen?", "Alle Pads und Fader sind danach nicht mehr zugewiesen.", "Löschen", () => { midimap = {}; midiSaveMap(); settingsSheet(); }); return; }
   if (a.startsWith("midix:")) { delete midimap[a.slice(6)]; midiSaveMap(); refresh(); render(); return; }
   if (a.startsWith("midil:")) {
